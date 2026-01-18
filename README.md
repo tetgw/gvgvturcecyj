@@ -22,3 +22,11 @@ python .\faceid.py
 ```
 
 Pressione **Q** para sair da aplicação.
+
+### Rodando tudo de uma vez (PowerShell)
+
+O comando abaixo inicia o demo Python e abre a página `index.html` no navegador:
+
+```powershell
+python .\run_all.py
+```
