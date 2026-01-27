@@ -180,7 +180,7 @@ class InstagramInvestigatorCLI:
         self.save_ai_model()
         return {"score_before": score, "error": error, "label": label}
 
-    def ai_train_from_csv(self, csv_path, learning_rate=0.01):
+    def ai_train_from_csv(self, csv_path, learning_rate=0.01, min_rows=100000):
         """Treina o modelo a partir de CSV com campos esperados."""
         if not os.path.exists(csv_path):
             return {"error": "Arquivo CSV não encontrado"}
@@ -189,23 +189,39 @@ class InstagramInvestigatorCLI:
             with open(csv_path, "r", encoding="utf-8") as file_handle:
                 reader = csv.DictReader(file_handle)
                 for row in reader:
-                    sample = {
-                        "follower_count": float(row.get("follower_count") or 0),
-                        "following_count": float(row.get("following_count") or 0),
-                        "media_count": float(row.get("media_count") or 0),
-                        "is_verified": (row.get("is_verified") or "").lower() in {"1", "true", "yes", "sim"},
-                        "is_business": (row.get("is_business") or "").lower() in {"1", "true", "yes", "sim"},
-                        "public_osint_profiles": [None] * int(row.get("public_osint_profiles") or 0),
-                        "username_presence": [None] * int(row.get("username_presence") or 0),
-                    }
-                    engagement_rate = float(row.get("engagement_rate") or 0)
-                    self.current_summary = {"engagement": {"engagement_rate": engagement_rate}}
-                    label = float(row.get("label") or 0)
-                    self.ai_train(sample, label, learning_rate=learning_rate)
                     updated += 1
+                    if updated == min_rows + 1:
+                        break
+            if updated < min_rows:
+                return {
+                    "error": (
+                        f"CSV possui {updated} linhas. É necessário no mínimo {min_rows} "
+                        "para treinar o modelo com segurança."
+                    )
+                }
+
+            file_handle.seek(0)
+            reader = csv.DictReader(file_handle)
+            updated = 0
+            for row in reader:
+                sample = {
+                    "follower_count": float(row.get("follower_count") or 0),
+                    "following_count": float(row.get("following_count") or 0),
+                    "media_count": float(row.get("media_count") or 0),
+                    "is_verified": (row.get("is_verified") or "").lower() in {"1", "true", "yes", "sim"},
+                    "is_business": (row.get("is_business") or "").lower() in {"1", "true", "yes", "sim"},
+                    "public_osint_profiles": [None] * int(row.get("public_osint_profiles") or 0),
+                    "username_presence": [None] * int(row.get("username_presence") or 0),
+                }
+                engagement_rate = float(row.get("engagement_rate") or 0)
+                self.current_summary = {"engagement": {"engagement_rate": engagement_rate}}
+                label = float(row.get("label") or 0)
+                self.ai_train(sample, label, learning_rate=learning_rate)
+                updated += 1
             return {"updated": updated}
         except Exception as exc:
             return {"error": str(exc)}
+
     def save_cache(self, cache_data):
         """Salva cache no disco."""
         if not self.cache_path:
@@ -1741,7 +1757,13 @@ class InstagramInvestigatorCLI:
                 csv_path = input(
                     f"{Colors.OKGREEN}Caminho do CSV de treino: {Colors.ENDC}"
                 ).strip()
-                result = self.ai_train_from_csv(csv_path)
+                min_rows_input = input(
+                    f"{Colors.OKGREEN}Mínimo de linhas (padrão: 100000): {Colors.ENDC}"
+                ).strip()
+                min_rows = 100000
+                if min_rows_input.isdigit():
+                    min_rows = int(min_rows_input)
+                result = self.ai_train_from_csv(csv_path, min_rows=min_rows)
                 if result.get("error"):
                     self.show_error(result["error"])
                 else:
@@ -1789,6 +1811,7 @@ def main():
     parser.add_argument('--ai-train-label', type=float, help='Treina IA com label único (0-10)')
     parser.add_argument('--ai-train-csv', help='CSV para treinamento em lote do modelo IA')
     parser.add_argument('--ai-learning-rate', type=float, default=0.01, help='Taxa de aprendizado da IA')
+    parser.add_argument('--ai-train-min-rows', type=int, default=100000, help='Mínimo de linhas para treino IA')
 
     args = parser.parse_args()
 
@@ -1843,7 +1866,11 @@ def main():
                 )
 
             if args.ai_train_csv:
-                batch_result = app.ai_train_from_csv(args.ai_train_csv, learning_rate=args.ai_learning_rate)
+                batch_result = app.ai_train_from_csv(
+                    args.ai_train_csv,
+                    learning_rate=args.ai_learning_rate,
+                    min_rows=args.ai_train_min_rows,
+                )
                 if batch_result.get("error"):
                     app.show_warning(batch_result["error"])
                 else:
